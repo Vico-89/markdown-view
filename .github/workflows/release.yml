@@ -1,21 +1,68 @@
 name: Release
 
-# 流程：先打并推送 tag（例如 v1.0.0），本工作流再基于该 tag 创建 GitHub Release，
-# 把安装包和绿色版作为 Release 附件上传。不使用 GitHub Packages。
+# 只在 master 被推送，且 package.json 的 version 比推送前更高时，
+# 才打包并创建 GitHub Release。其它分支、以及没升高版本号的提交都不会发版。
+# 不使用 GitHub Packages。
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - master
+    paths:
+      - package.json
 
 permissions:
   contents: write
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.ver.outputs.release }}
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Require a higher version on master
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          curr=$(grep -m1 '"version"' package.json | sed -E 's/.*"version": "([^"]+)".*/\1/')
+          if ! [[ "$curr" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "package.json version must be x.y.z, got: $curr" >&2
+            exit 1
+          fi
+          before="${{ github.event.before }}"
+          prev=""
+          if [[ ! "$before" =~ ^0+$ ]]; then
+            prev=$(git show "${before}:package.json" | grep -m1 '"version"' | sed -E 's/.*"version": "([^"]+)".*/\1/')
+          fi
+          echo "current=$curr previous=${prev:-<none>}"
+          if [[ -n "$prev" && "$curr" == "$prev" ]]; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "version unchanged, skip release"
+            exit 0
+          fi
+          if [[ -n "$prev" ]]; then
+            newest=$(printf '%s\n%s\n' "$prev" "$curr" | sort -V | tail -n1)
+            if [[ "$newest" != "$curr" ]]; then
+              echo "version $curr is not newer than $prev" >&2
+              exit 1
+            fi
+          fi
+          echo "release=true" >> "$GITHUB_OUTPUT"
+          echo "version=$curr" >> "$GITHUB_OUTPUT"
+
   windows:
+    needs: gate
+    if: needs.gate.outputs.release == 'true'
     runs-on: windows-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      RELEASE_VERSION: ${{ needs.gate.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,18 +81,29 @@ jobs:
       - name: Create GitHub Release
         shell: pwsh
         run: |
-          $tag = $env:GITHUB_REF_NAME
-          $ver = $tag.TrimStart('v')
+          $ver = $env:RELEASE_VERSION
+          $tag = "v$ver"
           $exe = Join-Path 'release' "Markdown View Setup $ver.exe"
           $zip = Join-Path 'release' "Markdown View-$ver-win.zip"
           if (-not (Test-Path -LiteralPath $exe)) { throw "missing $exe" }
           if (-not (Test-Path -LiteralPath $zip)) { throw "missing $zip" }
-          # Annotated tag body is the changelog. Install instructions are appended
-          # so every release explains both what changed and which file to download.
-          git fetch origin "refs/tags/${tag}:refs/tags/${tag}" --force
-          # for-each-ref returns one line per record. Out-String keeps the
-          # blank lines; a bare .Trim() on the line array joins them with spaces.
-          $changelog = (git for-each-ref "refs/tags/$tag" --format="%(contents:body)" | Out-String).Trim()
+          $head = git rev-parse HEAD
+          $existing = git rev-parse -q --verify "$tag^{commit}"
+          if ($LASTEXITCODE -ne 0) { $existing = $null }
+          if ($existing -and $existing -ne $head) {
+            throw "tag $tag already points at $existing"
+          }
+          if (-not $existing) {
+            git -c user.name='github-actions[bot]' -c user.email='github-actions[bot]@users.noreply.github.com' tag -a $tag -m "Markdown View $ver"
+            git push origin $tag
+          }
+          $prevTag = git describe --tags --abbrev=0 "$tag^" 2>$null
+          if (-not $prevTag) { $prevTag = git describe --tags --abbrev=0 "HEAD^" 2>$null }
+          $range = if ($prevTag) { "$prevTag..HEAD" } else { "HEAD" }
+          $subjects = (git log $range --pretty=format:"- %s" | Out-String).Trim()
+          $headBody = (git log -1 --pretty=format:%b | Out-String).Trim()
+          $changelog = @($headBody, $subjects) | Where-Object { $_ } 
+          $changelog = ($changelog -join "`n`n").Trim()
           # GitHub release asset names cannot contain spaces; they are stored with dots.
           $exeName = ("Markdown View Setup $ver.exe") -replace ' ', '.'
           $zipName = ("Markdown View-$ver-win.zip") -replace ' ', '.'

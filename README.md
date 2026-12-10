@@ -36,11 +36,11 @@ npm run dev
 
 打包产物在 `release/`，该目录不会提交。
 
-发版走 **GitHub Releases**（仓库右侧 Releases），不是 GitHub Packages：先打 tag，再基于该 tag 发布 Release，安装包和绿色版作为附件。推送 `v*` 标签后，Actions 会自动创建 Release 并上传文件：
+发版走 **GitHub Releases**（仓库右侧 Releases），不是 GitHub Packages。只有 **推送到 `master`，并且 `package.json` 的 `version` 比这次推送之前更高** 时，Actions 才会打包、打上 `v` 版本标签，并上传安装包和绿色版。其它分支的推送，以及 `master` 上没有升高版本号的提交，都不会发版。
 
 ```bash
-git tag v1.0.1
-git push origin v1.0.1
+# package.json 里把 version 升高，例如 1.0.1 -> 1.0.2，然后：
+git push origin master
 ```
 
 安装包默认允许改安装路径。缓存、配置、临时文件写在**安装目录下的 `data/`**（开发时是项目里的 `.appdata/`），不要装到没有写权限的位置（例如 Windows 的 Program Files）。
