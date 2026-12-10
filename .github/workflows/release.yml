@@ -4,6 +4,11 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的标签（例如 v1.0.0）。留空则使用 package.json 中的版本。'
+        required: false
 
 permissions:
   contents: write
@@ -12,8 +17,13 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -24,41 +34,49 @@ jobs:
 
       - name: Build Windows installer and portable zip
         run: npm run dist:win
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
-      - name: Create GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Resolve release tag
+        id: meta
         shell: pwsh
         run: |
-          $tag = $env:GITHUB_REF_NAME
+          $tag = '${{ github.event.inputs.tag }}'
+          if (-not $tag) { $tag = $env:GITHUB_REF_NAME }
+          if ($tag -notmatch '^v\d') {
+            $tag = 'v' + ((Get-Content package.json -Raw | ConvertFrom-Json).version)
+          }
           $ver = $tag.TrimStart('v')
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "ver=$ver" >> $env:GITHUB_OUTPUT
+          Write-Host "release $tag ($ver)"
+
+      - name: Create GitHub Release and upload assets
+        shell: pwsh
+        run: |
+          $tag = '${{ steps.meta.outputs.tag }}'
+          $ver = '${{ steps.meta.outputs.ver }}'
           $exe = Join-Path 'release' "Markdown View Setup $ver.exe"
           $zip = Join-Path 'release' "Markdown View-$ver-win.zip"
           if (-not (Test-Path -LiteralPath $exe)) { throw "missing $exe" }
           if (-not (Test-Path -LiteralPath $zip)) { throw "missing $zip" }
           $notes = @"
-          第一个正式版本。
-
-          - **安装包**：``Markdown View Setup $ver.exe``（NSIS，安装时可改目录，完成后自动在桌面创建快捷方式）
+          - **安装包**：``Markdown View Setup $ver.exe``（NSIS，安装时可改目录；桌面快捷方式已存在则覆盖）
           - **绿色版**：``Markdown View-$ver-win.zip``（解压即可运行）
 
           配置、缓存和临时文件写在安装或解压目录下的 ``data`` 文件夹。
           "@
-          if (gh release view $tag 2>$null) {
-            gh release upload $tag $exe $zip --clobber
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag --clobber $exe $zip
+            gh release edit $tag --title "Markdown View $ver" --draft=false --prerelease=false
           } else {
             gh release create $tag --title "Markdown View $ver" --notes $notes $exe $zip
           }
 
       - name: Publish installer and portable zip to GitHub Packages
-        env:
-          GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $tag = $env:GITHUB_REF_NAME
-          $ver = $tag.TrimStart('v')
+          $tag = '${{ steps.meta.outputs.tag }}'
+          $ver = '${{ steps.meta.outputs.ver }}'
           $orasVer = '1.2.3'
           Invoke-WebRequest -Uri "https://github.com/oras-project/oras/releases/download/v$orasVer/oras_${orasVer}_windows_amd64.zip" -OutFile oras.zip
           Expand-Archive oras.zip -DestinationPath oras-bin -Force
