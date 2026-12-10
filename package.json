@@ -27,12 +27,6 @@
     "directories": {
       "output": "release"
     },
-    "publish": {
-      "provider": "github",
-      "owner": "Vico-89",
-      "repo": "markdown-view",
-      "releaseType": "release"
-    },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,

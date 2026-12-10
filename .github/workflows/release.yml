@@ -1,18 +1,14 @@
 name: Release
 
+# 流程：先打并推送 tag（例如 v1.0.0），本工作流再基于该 tag 创建 GitHub Release，
+# 把安装包和绿色版作为 Release 附件上传。不使用 GitHub Packages。
 on:
   push:
     tags:
       - 'v*'
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: '要发布的标签（例如 v1.0.0）。留空则使用 package.json 中的版本。'
-        required: false
 
 permissions:
   contents: write
-  packages: write
 
 jobs:
   windows:
@@ -22,8 +18,6 @@ jobs:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -35,25 +29,11 @@ jobs:
       - name: Build Windows installer and portable zip
         run: npm run dist:win
 
-      - name: Resolve release tag
-        id: meta
+      - name: Create GitHub Release
         shell: pwsh
         run: |
-          $tag = '${{ github.event.inputs.tag }}'
-          if (-not $tag) { $tag = $env:GITHUB_REF_NAME }
-          if ($tag -notmatch '^v\d') {
-            $tag = 'v' + ((Get-Content package.json -Raw | ConvertFrom-Json).version)
-          }
+          $tag = $env:GITHUB_REF_NAME
           $ver = $tag.TrimStart('v')
-          "tag=$tag" >> $env:GITHUB_OUTPUT
-          "ver=$ver" >> $env:GITHUB_OUTPUT
-          Write-Host "release $tag ($ver)"
-
-      - name: Create GitHub Release and upload assets
-        shell: pwsh
-        run: |
-          $tag = '${{ steps.meta.outputs.tag }}'
-          $ver = '${{ steps.meta.outputs.ver }}'
           $exe = Join-Path 'release' "Markdown View Setup $ver.exe"
           $zip = Join-Path 'release' "Markdown View-$ver-win.zip"
           if (-not (Test-Path -LiteralPath $exe)) { throw "missing $exe" }
@@ -71,26 +51,3 @@ jobs:
           } else {
             gh release create $tag --title "Markdown View $ver" --notes $notes $exe $zip
           }
-
-      - name: Publish installer and portable zip to GitHub Packages
-        shell: pwsh
-        run: |
-          $tag = '${{ steps.meta.outputs.tag }}'
-          $ver = '${{ steps.meta.outputs.ver }}'
-          $orasVer = '1.2.3'
-          Invoke-WebRequest -Uri "https://github.com/oras-project/oras/releases/download/v$orasVer/oras_${orasVer}_windows_amd64.zip" -OutFile oras.zip
-          Expand-Archive oras.zip -DestinationPath oras-bin -Force
-          $oras = (Resolve-Path 'oras-bin/oras.exe').Path
-          $image = "ghcr.io/$($env:GITHUB_REPOSITORY.ToLower())"
-          $exe = "release/Markdown View Setup $ver.exe"
-          $zip = "release/Markdown View-$ver-win.zip"
-          $env:GH_TOKEN | & $oras login ghcr.io -u $env:GITHUB_ACTOR --password-stdin
-          & $oras push "${image}:$ver" `
-            --artifact-type application/vnd.markdown-view.release `
-            --annotation "org.opencontainers.image.source=https://github.com/$env:GITHUB_REPOSITORY" `
-            --annotation "org.opencontainers.image.description=Markdown View $ver Windows installer and portable zip" `
-            --annotation "org.opencontainers.image.version=$ver" `
-            "${exe}:application/vnd.microsoft.portable-executable" `
-            "${zip}:application/zip"
-          & $oras tag "${image}:$ver" "${image}:latest"
-          gh api --method PUT "/user/packages/container/markdown-view/visibility" -f visibility=public || true
