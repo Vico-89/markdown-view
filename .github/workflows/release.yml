@@ -43,9 +43,12 @@ jobs:
           # Annotated tag body is the changelog. Install instructions are appended
           # so every release explains both what changed and which file to download.
           git fetch origin "refs/tags/${tag}:refs/tags/${tag}" --force
-          $changelog = (git for-each-ref "refs/tags/$tag" --format="%(contents:body)").Trim()
-          $exeName = "Markdown View Setup $ver.exe"
-          $zipName = "Markdown View-$ver-win.zip"
+          # for-each-ref returns one line per record. Out-String keeps the
+          # blank lines; a bare .Trim() on the line array joins them with spaces.
+          $changelog = (git for-each-ref "refs/tags/$tag" --format="%(contents:body)" | Out-String).Trim()
+          # GitHub release asset names cannot contain spaces; they are stored with dots.
+          $exeName = ("Markdown View Setup $ver.exe") -replace ' ', '.'
+          $zipName = ("Markdown View-$ver-win.zip") -replace ' ', '.'
           $assets = @(
             '## 下载'
             ''
