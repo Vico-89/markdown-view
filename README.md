@@ -4,7 +4,7 @@
 
 当前版本 **1.0.0**。安装包和绿色版见 [Releases](https://github.com/Vico-89/markdown-view/releases/tag/v1.0.0)。
 
-Windows **安装包会自动在桌面和开始菜单创建「Markdown View」快捷方式**（升级安装也会重建桌面快捷方式）。绿色版解压即用，不会写快捷方式。
+Windows **安装包会在桌面和开始菜单创建「Markdown View」快捷方式**。桌面已有同名快捷方式时会覆盖，不会重复生成。绿色版解压即用，不会写快捷方式。
 
 ## 环境
 
