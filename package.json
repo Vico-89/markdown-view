@@ -1,7 +1,7 @@
 {
   "name": "markdown-view",
   "productName": "Markdown View",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A focused, fast Markdown editor and viewer for the desktop.",
   "main": "electron/main.cjs",
   "private": true,

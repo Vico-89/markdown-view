@@ -2,7 +2,7 @@
 
 桌面端 Markdown 编辑器（Electron）。支持纯编辑、双栏、纯预览，左侧可收缩的多文件夹工作区，以及标签页关闭、查找替换等。
 
-当前版本 **1.0.0**。安装包和绿色版见 [Releases](https://github.com/Vico-89/markdown-view/releases/tag/v1.0.0)。
+当前版本 **1.0.1**。安装包和绿色版见 [Releases](https://github.com/Vico-89/markdown-view/releases/tag/v1.0.1)。
 
 Windows **安装包会在桌面和开始菜单创建「Markdown View」快捷方式**。桌面已有同名快捷方式时会覆盖，不会重复生成。绿色版解压即用，不会写快捷方式。
 
@@ -39,8 +39,8 @@ npm run dev
 发版走 **GitHub Releases**（仓库右侧 Releases），不是 GitHub Packages：先打 tag，再基于该 tag 发布 Release，安装包和绿色版作为附件。推送 `v*` 标签后，Actions 会自动创建 Release 并上传文件：
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.1
+git push origin v1.0.1
 ```
 
 安装包默认允许改安装路径。缓存、配置、临时文件写在**安装目录下的 `data/`**（开发时是项目里的 `.appdata/`），不要装到没有写权限的位置（例如 Windows 的 Program Files）。

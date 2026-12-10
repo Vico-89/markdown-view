@@ -23,7 +23,8 @@
   --find-match: rgba(255, 196, 0, 0.38);
   --find-current: rgba(255, 128, 0, 0.6);
   --danger: #d93025;
-  --text-stroke: 0.25px;
+  --text-stroke: 0px;
+  --ui-weight: 400;
   --tok-keyword: #cf222e;
   --tok-string: #0a3069;
   --tok-number: #0550ae;
@@ -85,6 +86,11 @@
 
 * {
   box-sizing: border-box;
+  /* Resolve on each element. A stroke color inherited from the root stays
+     near-black on gray and colored text, which reads as a second outline. */
+  -webkit-text-stroke-color: currentColor;
+  /* Stroke under the fill, so a hairline only extends outside the glyph. */
+  paint-order: stroke fill;
 }
 
 html,
@@ -96,8 +102,9 @@ body {
   color: var(--text);
   font-family: var(--ui-font);
   font-size: 13px;
-  /* Hairline stroke so Segoe UI / YaHei don't look washed-out on Windows. */
-  -webkit-text-stroke-width: var(--ui-stroke, 0.2px);
+  font-weight: var(--ui-weight, 400);
+  /* Zero unless 字重 is「加粗」. A centered stroke is what made glyphs look doubled. */
+  -webkit-text-stroke-width: var(--ui-stroke, 0px);
 }
 
 button {
@@ -960,6 +967,7 @@ body.resizing .resizer::after {
 #editor-pane .cm-content,
 .markdown-body {
   -webkit-text-stroke-width: var(--text-stroke);
+  font-weight: var(--ui-weight, 400);
 }
 @media (prefers-color-scheme: dark) {
   /* Light-on-dark text already looks heavier. */
@@ -983,7 +991,7 @@ body.resizing .resizer::after {
   font-family: var(--ui-font);
   font-size: 13px;
   color: var(--text);
-  -webkit-text-stroke-width: var(--ui-stroke, 0.2px);
+  -webkit-text-stroke-width: var(--ui-stroke, 0px);
 }
 #preview-wrap > .find-widget {
   position: absolute;

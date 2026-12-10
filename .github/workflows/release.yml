@@ -18,6 +18,8 @@ jobs:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -38,16 +40,27 @@ jobs:
           $zip = Join-Path 'release' "Markdown View-$ver-win.zip"
           if (-not (Test-Path -LiteralPath $exe)) { throw "missing $exe" }
           if (-not (Test-Path -LiteralPath $zip)) { throw "missing $zip" }
-          $notes = @"
-          - **安装包**：``Markdown View Setup $ver.exe``（NSIS，安装时可改目录；桌面快捷方式已存在则覆盖）
-          - **绿色版**：``Markdown View-$ver-win.zip``（解压即可运行）
-
-          配置、缓存和临时文件写在安装或解压目录下的 ``data`` 文件夹。
-          "@
+          # Annotated tag body is the changelog. Install instructions are appended
+          # so every release explains both what changed and which file to download.
+          git fetch origin "refs/tags/${tag}:refs/tags/${tag}" --force
+          $changelog = (git for-each-ref "refs/tags/$tag" --format="%(contents:body)").Trim()
+          $exeName = "Markdown View Setup $ver.exe"
+          $zipName = "Markdown View-$ver-win.zip"
+          $assets = @(
+            '## 下载'
+            ''
+            ('- **安装包**：`{0}`（NSIS，安装时可改目录；桌面快捷方式已存在则覆盖）' -f $exeName)
+            ('- **绿色版**：`{0}`（解压即可运行）' -f $zipName)
+            ''
+            '配置、缓存和临时文件写在安装或解压目录下的 `data` 文件夹。升级时保留该文件夹。'
+          ) -join "`n"
+          if ($changelog) { $notes = $changelog + "`n`n" + $assets } else { $notes = $assets }
+          $notesPath = Join-Path $pwd 'release-notes.md'
+          [System.IO.File]::WriteAllText($notesPath, $notes)
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag --clobber $exe $zip
-            gh release edit $tag --title "Markdown View $ver" --draft=false --prerelease=false
+            gh release edit $tag --title "Markdown View $ver" --notes-file $notesPath --draft=false --prerelease=false
           } else {
-            gh release create $tag --title "Markdown View $ver" --notes $notes $exe $zip
+            gh release create $tag --title "Markdown View $ver" --notes-file $notesPath $exe $zip
           }

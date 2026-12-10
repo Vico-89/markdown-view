@@ -436,22 +436,26 @@ fontBtn.addEventListener('click', (e) => {
 fontMenu.addEventListener('click', (e) => e.stopPropagation());
 document.addEventListener('click', () => toggleFontMenu(false));
 
-// Font weight: Windows renders YaHei / Sarasa / Segoe quite thin. The setting
-// thickens glyphs with a hairline text stroke — in the documents and, more
-// subtly, across the whole interface.
-const WEIGHTS: Record<string, { text: string; ui: string }> = {
-  light: { text: '0px', ui: '0px' },
-  normal: { text: '0.25px', ui: '0.2px' },
-  medium: { text: '0.45px', ui: '0.35px' },
+// 「标准」is the face's own weight: a centered text-stroke was drawing a second
+// edge inside every stroke (the 重影). 「纤细」uses the light face. 「加粗」adds
+// an outward-only hairline, painted under the fill so it doesn't double the glyph.
+const WEIGHTS: Record<string, { text: string; ui: string; weight: string }> = {
+  light: { text: '0px', ui: '0px', weight: '300' },
+  normal: { text: '0px', ui: '0px', weight: '400' },
+  medium: { text: '0.36px', ui: '0.28px', weight: '400' },
 };
 function setFontWeight(w: string) {
   const weight = WEIGHTS[w] ? w : 'normal';
   settings.set('fontWeight', weight);
-  document.documentElement.style.setProperty('--text-stroke', WEIGHTS[weight].text);
-  document.documentElement.style.setProperty('--ui-stroke', WEIGHTS[weight].ui);
+  const spec = WEIGHTS[weight];
+  const root = document.documentElement.style;
+  root.setProperty('--text-stroke', spec.text);
+  root.setProperty('--ui-stroke', spec.ui);
+  root.setProperty('--ui-weight', spec.weight);
   document.querySelectorAll<HTMLButtonElement>('#weight-row button').forEach((b) => {
     b.classList.toggle('active', b.dataset.weight === weight);
   });
+  editor.view.requestMeasure();
 }
 document.querySelectorAll<HTMLButtonElement>('#weight-row button').forEach((b) => {
   b.addEventListener('click', () => setFontWeight(b.dataset.weight!));
