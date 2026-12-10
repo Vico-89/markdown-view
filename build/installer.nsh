@@ -1,6 +1,16 @@
 ; Settings, caches and temp files live in "$INSTDIR\data" (see electron/main.cjs).
 ; The stock uninstaller wipes $INSTDIR, which also runs on every upgrade, so
 ; replace it with one that keeps "data" unless the user asks to remove it.
+;
+; Always drop a desktop shortcut named after SHORTCUT_NAME (Markdown View).
+; electron-builder already tries on a fresh install; this covers upgrades and
+; the case where keepShortcuts would otherwise skip recreation.
+
+!macro customInstall
+  CreateShortCut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0 "" "" "${APP_DESCRIPTION}"
+  System::Call 'Shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)'
+!macroend
+
 
 !macro customRemoveFiles
   ${ifNot} ${isUpdated}

@@ -2,6 +2,10 @@
 
 桌面端 Markdown 编辑器（Electron）。支持纯编辑、双栏、纯预览，左侧可收缩的多文件夹工作区，以及标签页关闭、查找替换等。
 
+当前版本 **1.0.0**。安装包和绿色版见 [Releases](https://github.com/Vico-89/markdown-view/releases/tag/v1.0.0)。
+
+Windows **安装包会自动在桌面和开始菜单创建「Markdown View」快捷方式**（升级安装也会重建桌面快捷方式）。绿色版解压即用，不会写快捷方式。
+
 ## 环境
 
 - Node.js **18.18 及以上**（推荐 20 或 21）。本仓库不提交锁定文件，依赖版本以 `package.json` 为准。

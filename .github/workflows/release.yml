@@ -1,0 +1,78 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build Windows installer and portable zip
+        run: npm run dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $ver = $tag.TrimStart('v')
+          $exe = Join-Path 'release' "Markdown View Setup $ver.exe"
+          $zip = Join-Path 'release' "Markdown View-$ver-win.zip"
+          if (-not (Test-Path -LiteralPath $exe)) { throw "missing $exe" }
+          if (-not (Test-Path -LiteralPath $zip)) { throw "missing $zip" }
+          $notes = @"
+          第一个正式版本。
+
+          - **安装包**：``Markdown View Setup $ver.exe``（NSIS，安装时可改目录，完成后自动在桌面创建快捷方式）
+          - **绿色版**：``Markdown View-$ver-win.zip``（解压即可运行）
+
+          配置、缓存和临时文件写在安装或解压目录下的 ``data`` 文件夹。
+          "@
+          if (gh release view $tag 2>$null) {
+            gh release upload $tag $exe $zip --clobber
+          } else {
+            gh release create $tag --title "Markdown View $ver" --notes $notes $exe $zip
+          }
+
+      - name: Publish installer and portable zip to GitHub Packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $ver = $tag.TrimStart('v')
+          $orasVer = '1.2.3'
+          Invoke-WebRequest -Uri "https://github.com/oras-project/oras/releases/download/v$orasVer/oras_${orasVer}_windows_amd64.zip" -OutFile oras.zip
+          Expand-Archive oras.zip -DestinationPath oras-bin -Force
+          $oras = (Resolve-Path 'oras-bin/oras.exe').Path
+          $image = "ghcr.io/$($env:GITHUB_REPOSITORY.ToLower())"
+          $exe = "release/Markdown View Setup $ver.exe"
+          $zip = "release/Markdown View-$ver-win.zip"
+          $env:GH_TOKEN | & $oras login ghcr.io -u $env:GITHUB_ACTOR --password-stdin
+          & $oras push "${image}:$ver" `
+            --artifact-type application/vnd.markdown-view.release `
+            --annotation "org.opencontainers.image.source=https://github.com/$env:GITHUB_REPOSITORY" `
+            --annotation "org.opencontainers.image.description=Markdown View $ver Windows installer and portable zip" `
+            --annotation "org.opencontainers.image.version=$ver" `
+            "${exe}:application/vnd.microsoft.portable-executable" `
+            "${zip}:application/zip"
+          & $oras tag "${image}:$ver" "${image}:latest"
+          gh api --method PUT "/user/packages/container/markdown-view/visibility" -f visibility=public || true
