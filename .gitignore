@@ -1,0 +1,32 @@
+# Dependencies (install from package.json)
+node_modules/
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+npm-debug.log*
+yarn-error.log*
+
+# Build output and packaged apps
+dist/
+release/
+out/
+*.exe
+*.dmg
+*.AppImage
+*.blockmap
+
+# Runtime data, caches, logs (portable app writes these next to itself)
+.appdata/
+data/
+*.log
+*.tsbuildinfo
+
+# Local / editor / OS
+.env
+.env.*
+*.local
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

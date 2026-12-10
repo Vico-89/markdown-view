@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http: local-file:; font-src 'self' data:; connect-src 'self' ws:; media-src 'self' local-file: https:"
+    />
+    <title>Markdown View</title>
+  </head>
+  <body>
+    <div id="app">
+      <header id="titlebar">
+        <div class="titlebar-left">
+          <div class="app-logo" title="Markdown View">
+            <svg viewBox="0 0 16 16"><rect x="1.5" y="3" width="13" height="10" rx="2" /><path d="M4 10.5v-5l2 2.5 2-2.5v5 M10.5 5.5v5 M9 9l1.5 1.5L12 9" /></svg>
+          </div>
+          <nav id="menubar"></nav>
+          <span class="toolbar-sep"></span>
+          <button class="icon-btn" id="btn-toggle-sidebar" title="显示 / 隐藏侧边栏 (Ctrl+\)">
+            <svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M6 2.5v11" /></svg>
+          </button>
+          <button class="icon-btn" id="btn-new" title="新建 (Ctrl+N)">
+            <svg viewBox="0 0 16 16"><path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3 M8 7.5v4 M6 9.5h4" /></svg>
+          </button>
+          <button class="icon-btn" id="btn-open-file" title="打开文件 (Ctrl+O)">
+            <svg viewBox="0 0 16 16"><path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3" /></svg>
+          </button>
+          <button class="icon-btn" id="btn-open-folder" title="添加文件夹到工作区 (Ctrl+Shift+O)">
+            <svg viewBox="0 0 16 16"><path d="M1.5 3.5h4l1.5 1.5h7.5v8h-13z" /></svg>
+          </button>
+          <button class="icon-btn" id="btn-save" title="保存 (Ctrl+S)">
+            <svg viewBox="0 0 16 16"><path d="M2.5 2.5h9l2 2v9h-11z M5 2.5v3.5h5v-3.5 M5 13.5v-4h6v4" /></svg>
+          </button>
+        </div>
+
+        <div id="doc-title"><span id="doc-name">Markdown View</span></div>
+
+        <div class="titlebar-right">
+          <div class="font-picker">
+            <button class="icon-btn" id="btn-font" title="字体与字号">
+              <svg viewBox="0 0 16 16"><path d="M2 13l3.5-9h1l3.5 9 M3.3 10h5.4 M11 13V8.5 M11 9.5c.3-.7 1-1.1 1.8-1.1.9 0 1.7.7 1.7 1.7V13 M14.5 11.2c-.5-.3-1.1-.4-1.7-.3-.8.1-1.5.6-1.5 1.2 0 .6.5 1 1.2 1 .9 0 1.6-.5 2-1.2" /></svg>
+            </button>
+            <div id="font-menu" class="popover" hidden>
+              <div class="popover-group">
+                <div class="popover-title">编辑区字体</div>
+                <div class="popover-options" data-setting="editorFont"></div>
+              </div>
+              <div class="popover-group">
+                <div class="popover-title">预览区字体</div>
+                <div class="popover-options" data-setting="previewFont"></div>
+              </div>
+              <div class="popover-group">
+                <div class="popover-title">字重（作用于整个界面）</div>
+                <div class="weight-row" id="weight-row">
+                  <button data-weight="light">纤细</button>
+                  <button data-weight="normal">标准</button>
+                  <button data-weight="medium">加粗</button>
+                </div>
+              </div>
+              <div class="popover-group">
+                <div class="popover-title">字号</div>
+                <div class="font-size-row">
+                  <button class="icon-btn" id="btn-font-dec" title="缩小 (Ctrl+-)">−</button>
+                  <span id="font-size-value">15</span>
+                  <button class="icon-btn" id="btn-font-inc" title="放大 (Ctrl+=)">+</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="segmented" id="mode-switch">
+            <button data-mode="edit" title="纯编辑 (Ctrl+1)">纯编辑</button>
+            <button data-mode="split" title="双栏 (Ctrl+2)">双栏</button>
+            <button data-mode="preview" title="纯预览 (Ctrl+3)">纯预览</button>
+          </div>
+        </div>
+      </header>
+
+      <div id="body">
+        <aside id="sidebar">
+          <div class="sidebar-header">
+            <span class="sidebar-title">工作区</span>
+            <div class="sidebar-actions">
+              <button class="icon-btn small" id="btn-add-folder" title="添加文件夹">
+                <svg viewBox="0 0 16 16"><path d="M1.5 3.5h4l1.5 1.5h7.5v8h-13z M8 7v4 M6 9h4" /></svg>
+              </button>
+              <button class="icon-btn small ws-only" id="btn-refresh" title="刷新">
+                <svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3" /></svg>
+              </button>
+              <button class="icon-btn small ws-only" id="btn-collapse-all" title="全部折叠">
+                <svg viewBox="0 0 16 16"><path d="M4 10l4-4 4 4" /></svg>
+              </button>
+              <button class="icon-btn small ws-only" id="btn-close-workspace" title="关闭全部文件夹">
+                <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+              </button>
+              <button class="icon-btn small" id="btn-hide-sidebar" title="隐藏侧边栏 (Ctrl+\)">
+                <svg viewBox="0 0 16 16"><path d="M10 4L6 8l4 4" /></svg>
+              </button>
+            </div>
+          </div>
+          <div id="file-tree" tabindex="0"></div>
+          <div id="sidebar-empty" class="sidebar-empty">
+            <p>尚未打开文件夹</p>
+            <button class="primary-btn" id="btn-open-folder-empty">打开本地文件夹</button>
+            <button class="secondary-btn" id="btn-open-file-empty">打开单个文件</button>
+          </div>
+        </aside>
+        <div id="sidebar-resizer" class="resizer" title="拖动调整宽度"></div>
+
+        <main id="main">
+          <div id="tabbar"></div>
+          <section id="workspace" data-mode="split">
+            <div id="editor-pane" class="pane"></div>
+            <div id="split-resizer" class="resizer"></div>
+            <div id="preview-wrap" class="pane">
+              <div id="preview-pane" tabindex="-1">
+                <article id="preview" class="markdown-body"></article>
+              </div>
+            </div>
+            <div id="empty-state">
+              <div class="empty-inner">
+                <div class="empty-logo">
+                  <svg viewBox="0 0 16 16"><rect x="1.5" y="3" width="13" height="10" rx="2" /><path d="M4 10.5v-5l2 2.5 2-2.5v5 M10.5 5.5v5 M9 9l1.5 1.5L12 9" /></svg>
+                </div>
+                <h2>Markdown View</h2>
+                <div class="empty-actions">
+                  <button data-cmd="new"><span>新建文件</span><kbd>Ctrl+N</kbd></button>
+                  <button data-cmd="open-file"><span>打开文件</span><kbd>Ctrl+O</kbd></button>
+                  <button data-cmd="open-folder"><span>打开文件夹</span><kbd>Ctrl+Shift+O</kbd></button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+
+      <footer id="statusbar">
+        <span id="status-path"></span>
+        <span class="spacer"></span>
+        <span id="status-mode"></span>
+        <span class="status-sep doc-only">·</span>
+        <span id="status-cursor" class="doc-only"></span>
+        <span class="status-sep doc-only">·</span>
+        <span id="status-count" class="doc-only"></span>
+      </footer>
+    </div>
+    <div id="drop-overlay">释放以打开 Markdown 文件或文件夹</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
