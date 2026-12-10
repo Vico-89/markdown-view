@@ -43,6 +43,7 @@
     },
     "files": [
       "dist/**",
+      "!dist/win-unpacked/**",
       "electron/**",
       "package.json"
     ],

@@ -101,7 +101,7 @@ function createWindow() {
     height: 820,
     minWidth: 720,
     minHeight: 420,
-    show: false,
+    show: true,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1b1b' : '#ffffff',
     title: 'Markdown View',
     // The renderer draws its own title bar + menus; Windows keeps the
@@ -117,7 +117,26 @@ function createWindow() {
     },
   });
 
-  win.once('ready-to-show', () => win && win.show());
+  const showWin = () => {
+    if (!win || win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.moveTop();
+  };
+  win.once('ready-to-show', showWin);
+  win.webContents.once('did-finish-load', () => {
+    try {
+      win.setTitleBarOverlay(overlayColors());
+    } catch (err) {
+      console.error('setTitleBarOverlay', err);
+    }
+    showWin();
+  });
+  win.webContents.on('did-fail-load', (_e, code, desc, url) => {
+    console.error('failed to load', code, desc, url);
+    showWin();
+  });
+  setTimeout(showWin, 1500);
 
   const devUrl = process.env.VITE_DEV_SERVER_URL;
   if (devUrl) win.loadURL(devUrl);
@@ -342,6 +361,7 @@ if (!gotLock) {
   app.on('second-instance', (_e, argv) => {
     const file = findFileArg(argv);
     if (win) {
+      win.show();
       if (win.isMinimized()) win.restore();
       win.focus();
       if (file) send('open-path', file);
@@ -358,6 +378,9 @@ if (!gotLock) {
       return net.fetch(pathToFileURL(filePath).toString());
     });
     createWindow();
+  }).catch((err) => {
+    dialog.showErrorBox('启动失败', String(err && err.stack ? err.stack : err));
+    app.quit();
   });
 
   app.on('window-all-closed', () => app.quit());
