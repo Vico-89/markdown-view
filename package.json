@@ -1,7 +1,7 @@
 {
   "name": "markdown-view",
   "productName": "Markdown View",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "A focused, fast Markdown editor and viewer for the desktop.",
   "main": "electron/main.cjs",
   "private": true,
@@ -49,6 +49,11 @@
         ],
         "name": "Markdown",
         "role": "Editor"
+      },
+      {
+        "ext": "json",
+        "name": "JSON",
+        "role": "Editor"
       }
     ],
     "win": {
@@ -75,6 +80,7 @@
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-json": "^6.0.2",
     "@codemirror/lang-markdown": "^6.5.3",
     "@codemirror/language": "^6.13.1",
     "@codemirror/language-data": "^6.5.2",

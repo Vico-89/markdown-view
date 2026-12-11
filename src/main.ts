@@ -1,6 +1,7 @@
 import './styles.css';
 import type { EditorState } from '@codemirror/state';
-import { createEditor, openEditorSearch, undo, redo } from './editor';
+import { createEditor, openEditorSearch, undo, redo, type DocKind } from './editor';
+import { compressJson, createJsonTree, formatJson, parseJson, type JsonFailure } from './jsonview';
 import { patchPreview, renderMarkdown } from './preview';
 import { PreviewSearch } from './previewsearch';
 import { FileTree } from './filetree';
@@ -26,7 +27,11 @@ const statusCount = $('status-count');
 const statusMode = $('status-mode');
 
 const MODE_LABEL: Record<Mode, string> = { edit: '纯编辑', split: '双栏预览', preview: '纯预览' };
-const MD_RE = /\.(md|markdown|mdown|mkd|mdx|txt)$/i;
+const OPEN_RE = /\.(md|markdown|mdown|mkd|mdx|txt|json)$/i;
+
+function kindOf(name: string | null | undefined): DocKind {
+  return name && /\.json$/i.test(name) ? 'json' : 'markdown';
+}
 
 // ---------- Persistent settings ----------
 
@@ -50,6 +55,9 @@ interface Doc {
   id: number;
   path: string | null;
   untitledName: string;
+  kind: DocKind;
+  /** JSON only: keep the tree panel open for this tab. */
+  treeOpen: boolean;
   saved: string;
   state: EditorState;
   dirty: boolean;
@@ -74,6 +82,10 @@ const editor = createEditor($('editor-pane'), onDocChange, (line, col) => {
 
 const sync = new ScrollSync(editor.view, previewPane, previewEl);
 const previewSearch = new PreviewSearch($('preview-wrap'), previewPane, previewEl);
+const jsonTree = createJsonTree($('json-tree-body'), $('json-tree-summary'));
+let jsonTreeDocId = -1;
+let jsonTreeTimer = 0;
+let flashTimer = 0;
 
 const tabs = new TabBar($('tabbar'), {
   onActivate: (id) => activate(docById(id)),
@@ -100,12 +112,16 @@ function nextUntitledName() {
 }
 
 function createDoc(path: string | null, content: string, untitledName?: string): Doc {
+  const name = untitledName ?? (path ? '' : nextUntitledName());
+  const kind = kindOf(path ?? name);
   const doc: Doc = {
     id: nextId++,
     path,
-    untitledName: untitledName ?? (path ? '' : nextUntitledName()),
+    untitledName: name,
+    kind,
+    treeOpen: false,
     saved: content,
-    state: editor.newState(content),
+    state: editor.newState(content, kind),
     dirty: false,
     editorScroll: 0,
     previewScroll: 0,
@@ -135,16 +151,19 @@ function activate(doc: Doc | null) {
     previewEl.replaceChildren();
     lastRenderMs = 0;
     ui.previewStale = true;
-    if (ui.mode !== 'edit') renderPreview();
+    applyView();
+    if (doc.kind !== 'json' && ui.mode !== 'edit') renderPreview();
     requestAnimationFrame(() => {
       editor.view.scrollDOM.scrollTop = doc.editorScroll;
       previewPane.scrollTop = doc.previewScroll;
+      if (doc.kind === 'json') editor.view.requestMeasure();
       sync.invalidate();
     });
-    if (ui.mode !== 'preview') editor.focus();
+    if (doc.kind === 'json' || ui.mode !== 'preview') editor.focus();
   } else {
     previewSearch.close();
     previewEl.replaceChildren();
+    applyView();
   }
   updateCount();
   refreshChrome();
@@ -184,14 +203,18 @@ function onDocChange(text: string) {
     active.dirty = dirty;
     refreshChrome();
   }
-  ui.previewStale = true;
-  scheduleRender(text.length);
   clearTimeout(countTimer);
   countTimer = window.setTimeout(updateCount, 300);
+  if (active.kind === 'json') {
+    if (active.treeOpen) scheduleJsonTree();
+    return;
+  }
+  ui.previewStale = true;
+  scheduleRender(text.length);
 }
 
 function scheduleRender(len: number) {
-  if (ui.mode === 'edit') return;
+  if (ui.mode === 'edit' || active?.kind === 'json') return;
   clearTimeout(renderTimer);
   // Small docs update almost instantly; for big docs the debounce grows with
   // the measured render cost so typing is never interrupted mid-burst.
@@ -202,7 +225,7 @@ function scheduleRender(len: number) {
 
 function renderPreview() {
   clearTimeout(renderTimer);
-  if (!ui.previewStale || !active) return;
+  if (!ui.previewStale || !active || active.kind === 'json') return;
   ui.previewStale = false;
   const t0 = performance.now();
   patchPreview(previewEl, renderMarkdown(editor.getDoc(), active.path));
@@ -226,6 +249,10 @@ function updateCount() {
     return;
   }
   const text = editor.getDoc();
+  if (active.kind === 'json') {
+    statusCount.textContent = `${editor.view.state.doc.lines} 行 · ${text.length} 字符`;
+    return;
+  }
   const cjkRe = /[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/g;
   const cjk = (text.match(cjkRe) || []).length;
   const words = (text.replace(cjkRe, ' ').match(/[A-Za-z0-9_\u00C0-\u024F'-]+/g) || []).length;
@@ -242,6 +269,10 @@ $('preview-wrap').addEventListener('mousedown', () => (lastPane = 'preview'));
 
 function find(withReplace = false) {
   if (!active) return;
+  if (active.kind === 'json') {
+    openEditorSearch(editor.view, withReplace);
+    return;
+  }
   const usePreview = ui.mode === 'preview' || (ui.mode === 'split' && lastPane === 'preview' && !withReplace);
   if (usePreview) previewSearch.open();
   else openEditorSearch(editor.view, withReplace);
@@ -249,21 +280,39 @@ function find(withReplace = false) {
 
 // ---------- Modes & layout ----------
 
+/** Markdown keeps the edit / split / preview switch. JSON is the editor, plus an optional tree. */
+function applyView() {
+  const json = active?.kind === 'json';
+  const tree = !!json && !!active?.treeOpen;
+  appEl.classList.toggle('json-doc', !!json);
+  $('mode-switch').hidden = !!json;
+  $('json-bar').hidden = !json;
+  $('btn-json-tree').classList.toggle('active', tree);
+  $('btn-json-tree').setAttribute('aria-pressed', tree ? 'true' : 'false');
+  const mode = json ? (tree ? 'json-tree' : 'json') : ui.mode;
+  workspace.dataset.mode = mode;
+  appEl.dataset.mode = mode;
+  statusMode.textContent = json ? (tree ? 'JSON · 树形' : 'JSON') : MODE_LABEL[ui.mode];
+  sync.enabled = !json && ui.mode === 'split';
+  if (json) previewSearch.close();
+  if (!json) {
+    document.querySelectorAll<HTMLButtonElement>('#mode-switch button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mode === ui.mode);
+    });
+  }
+  if (tree) scheduleJsonTree(0);
+}
+
 function setMode(mode: Mode) {
+  if (active?.kind === 'json') return;
   const prev = ui.mode;
   ui.mode = mode;
   if (mode !== 'preview') ui.lastEditMode = mode;
   settings.set('mode', mode);
   settings.set('lastEditMode', ui.lastEditMode);
-  workspace.dataset.mode = mode;
-  appEl.dataset.mode = mode;
-  statusMode.textContent = MODE_LABEL[mode];
-  document.querySelectorAll<HTMLButtonElement>('#mode-switch button').forEach((b) => {
-    b.classList.toggle('active', b.dataset.mode === mode);
-  });
+  applyView();
   if (mode !== 'edit') renderPreview();
   else previewSearch.close();
-  sync.enabled = mode === 'split';
   requestAnimationFrame(() => {
     sync.invalidate();
     // Keep the reading position when switching between views.
@@ -557,7 +606,8 @@ async function writeTo(doc: Doc, path: string): Promise<boolean> {
     // Saving onto a file that is open in another tab: keep just this one.
     const dup = docs.find((d) => d !== doc && samePath(d.path, path));
     if (dup) removeDoc(dup);
-    if (doc === active) {
+    ensureKind(doc);
+    if (doc === active && doc.kind !== 'json') {
       ui.previewStale = true; // relative image paths may resolve differently
       if (ui.mode !== 'edit') renderPreview();
     }
@@ -654,6 +704,124 @@ function showTreeMenu(target: { path: string; type: 'dir' | 'file' | 'root' }, x
   showMenu(items, x, y);
 }
 
+// ---------- JSON ----------
+
+function flash(message: string, error = false) {
+  const el = $('status-flash');
+  el.textContent = message;
+  el.classList.toggle('error', error);
+  clearTimeout(flashTimer);
+  flashTimer = window.setTimeout(() => {
+    el.textContent = '';
+    el.classList.remove('error');
+  }, 2800);
+}
+
+function scheduleJsonTree(delay?: number) {
+  clearTimeout(jsonTreeTimer);
+  const wait = delay ?? (jsonTree.isHeavy() || editor.view.state.doc.length > 200_000 ? 280 : 80);
+  jsonTreeTimer = window.setTimeout(renderJsonTree, wait);
+}
+
+function renderJsonTree() {
+  if (!active || active.kind !== 'json' || !active.treeOpen) return;
+  if (jsonTreeDocId !== active.id) {
+    jsonTree.reset();
+    jsonTreeDocId = active.id;
+  }
+  const parsed = parseJson(editor.getDoc());
+  if (!parsed.ok) jsonTree.showError(parsed.message);
+  else jsonTree.show(parsed.value);
+}
+
+function showJsonError(parsed: JsonFailure) {
+  flash(`无法解析 JSON：${parsed.message}`, true);
+  if (parsed.position != null) {
+    const pos = Math.min(parsed.position, editor.view.state.doc.length);
+    editor.view.dispatch({ selection: { anchor: pos }, scrollIntoView: true });
+    editor.focus();
+  }
+  if (active?.treeOpen) jsonTree.showError(parsed.message);
+}
+
+/** Returns false when the text is already in the requested shape. */
+function replaceEditorText(next: string): boolean {
+  const view = editor.view;
+  if (view.state.doc.toString() === next) return false;
+  const head = view.state.selection.main.head;
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: next },
+    selection: { anchor: Math.min(head, next.length) },
+  });
+  return true;
+}
+
+function formatActiveJson() {
+  if (active?.kind !== 'json') return;
+  const parsed = parseJson(editor.getDoc());
+  if (!parsed.ok) {
+    showJsonError(parsed);
+    return;
+  }
+  flash(replaceEditorText(formatJson(parsed.value)) ? '已格式化' : '已经是格式化后的内容');
+}
+
+function compressActiveJson() {
+  if (active?.kind !== 'json') return;
+  const parsed = parseJson(editor.getDoc());
+  if (!parsed.ok) {
+    showJsonError(parsed);
+    return;
+  }
+  flash(replaceEditorText(compressJson(parsed.value)) ? '已压缩' : '已经是压缩后的内容');
+}
+
+function compressCopyActiveJson() {
+  if (active?.kind !== 'json') return;
+  const parsed = parseJson(editor.getDoc());
+  if (!parsed.ok) {
+    showJsonError(parsed);
+    return;
+  }
+  api.copyText(compressJson(parsed.value));
+  flash('已复制压缩后的 JSON');
+}
+
+function copyActiveJson() {
+  if (active?.kind !== 'json') return;
+  api.copyText(editor.getDoc());
+  flash('已复制');
+}
+
+function toggleJsonTree() {
+  if (active?.kind !== 'json') return;
+  active.treeOpen = !active.treeOpen;
+  applyView();
+  requestAnimationFrame(() => editor.view.requestMeasure());
+}
+
+/** Saving as .json / .md swaps the editor language without dropping the text. */
+function ensureKind(doc: Doc) {
+  const kind = kindOf(doc.path ?? doc.untitledName);
+  if (kind === doc.kind) return;
+  const text = docText(doc);
+  const head = (doc === active ? editor.view.state : doc.state).selection.main.head;
+  const scroll = doc === active ? editor.view.scrollDOM.scrollTop : doc.editorScroll;
+  doc.kind = kind;
+  doc.treeOpen = false;
+  doc.state = editor.newState(text, kind);
+  if (jsonTreeDocId === doc.id) {
+    jsonTree.reset();
+    jsonTreeDocId = -1;
+  }
+  if (doc === active) {
+    editor.setState(doc.state);
+    editor.view.dispatch({ selection: { anchor: Math.min(head, text.length) } });
+    editor.view.scrollDOM.scrollTop = scroll;
+    applyView();
+  }
+}
+
 // ---------- Commands, menu bar & shortcuts ----------
 
 const commands = {
@@ -677,6 +845,11 @@ const commands = {
   'mode-split': () => setMode('split'),
   'mode-preview': () => setMode('preview'),
   'mode-toggle': () => setMode(ui.mode === 'preview' ? ui.lastEditMode : 'preview'),
+  'json-format': () => formatActiveJson(),
+  'json-compress': () => compressActiveJson(),
+  'json-compress-copy': () => compressCopyActiveJson(),
+  'json-copy': () => copyActiveJson(),
+  'json-tree': () => toggleJsonTree(),
   'toggle-sidebar': () => setSidebarCollapsed(!sidebarHidden()),
   'zoom-in': () => setFontSize(ui.fontSize + 1),
   'zoom-out': () => setFontSize(ui.fontSize - 1),
@@ -692,6 +865,22 @@ const commands = {
 
 type Command = keyof typeof commands;
 const run = (c: Command) => () => void commands[c]();
+
+function viewChromeItems(): MenuItem[] {
+  return [
+    { type: 'separator' },
+    { label: '侧边栏', shortcut: 'Ctrl+\\', checked: !sidebarHidden(), action: run('toggle-sidebar') },
+    { label: '下一个标签页', shortcut: 'Ctrl+Tab', disabled: docs.length < 2, action: run('next-tab') },
+    { label: '上一个标签页', shortcut: 'Ctrl+Shift+Tab', disabled: docs.length < 2, action: run('prev-tab') },
+    { type: 'separator' },
+    { label: '放大', shortcut: 'Ctrl+=', action: run('zoom-in') },
+    { label: '缩小', shortcut: 'Ctrl+-', action: run('zoom-out') },
+    { label: '重置字号', shortcut: 'Ctrl+0', action: run('zoom-reset') },
+    { type: 'separator' },
+    { label: '全屏', shortcut: 'F11', action: run('fullscreen') },
+    { label: '开发者工具', shortcut: 'Ctrl+Shift+I', action: run('devtools') },
+  ];
+}
 
 createMenuBar($('menubar'), [
   {
@@ -724,28 +913,28 @@ createMenuBar($('menubar'), [
       { label: '全选', shortcut: 'Ctrl+A', action: () => api.edit('selectAll') },
       { type: 'separator' },
       { label: '查找', shortcut: 'Ctrl+F', disabled: !active, action: run('find') },
-      { label: '替换', shortcut: 'Ctrl+H', disabled: !active || ui.mode === 'preview', action: run('replace') },
+      { label: '替换', shortcut: 'Ctrl+H', disabled: !active || (active.kind !== 'json' && ui.mode === 'preview'), action: run('replace') },
     ],
   },
   {
     label: '视图',
-    items: () => [
-      { label: '纯编辑', shortcut: 'Ctrl+1', checked: ui.mode === 'edit', action: run('mode-edit') },
-      { label: '双栏预览', shortcut: 'Ctrl+2', checked: ui.mode === 'split', action: run('mode-split') },
-      { label: '纯预览', shortcut: 'Ctrl+3', checked: ui.mode === 'preview', action: run('mode-preview') },
-      { label: '切换编辑 / 预览', shortcut: 'Ctrl+E', action: run('mode-toggle') },
-      { type: 'separator' },
-      { label: '侧边栏', shortcut: 'Ctrl+\\', checked: !sidebarHidden(), action: run('toggle-sidebar') },
-      { label: '下一个标签页', shortcut: 'Ctrl+Tab', disabled: docs.length < 2, action: run('next-tab') },
-      { label: '上一个标签页', shortcut: 'Ctrl+Shift+Tab', disabled: docs.length < 2, action: run('prev-tab') },
-      { type: 'separator' },
-      { label: '放大', shortcut: 'Ctrl+=', action: run('zoom-in') },
-      { label: '缩小', shortcut: 'Ctrl+-', action: run('zoom-out') },
-      { label: '重置字号', shortcut: 'Ctrl+0', action: run('zoom-reset') },
-      { type: 'separator' },
-      { label: '全屏', shortcut: 'F11', action: run('fullscreen') },
-      { label: '开发者工具', shortcut: 'Ctrl+Shift+I', action: run('devtools') },
-    ],
+    items: () =>
+      active?.kind === 'json'
+        ? [
+            { label: '格式化', action: run('json-format') },
+            { label: '压缩', action: run('json-compress') },
+            { label: '压缩复制', action: run('json-compress-copy') },
+            { label: '复制', action: run('json-copy') },
+            { label: '树形展示', checked: active.treeOpen, action: run('json-tree') },
+            ...viewChromeItems(),
+          ]
+        : [
+            { label: '纯编辑', shortcut: 'Ctrl+1', checked: ui.mode === 'edit', action: run('mode-edit') },
+            { label: '双栏预览', shortcut: 'Ctrl+2', checked: ui.mode === 'split', action: run('mode-split') },
+            { label: '纯预览', shortcut: 'Ctrl+3', checked: ui.mode === 'preview', action: run('mode-preview') },
+            { label: '切换编辑 / 预览', shortcut: 'Ctrl+E', action: run('mode-toggle') },
+            ...viewChromeItems(),
+          ],
   },
   {
     label: '帮助',
@@ -801,7 +990,7 @@ window.addEventListener('keydown', (e) => {
   const inEditor = (e.target as HTMLElement).closest?.('.cm-editor');
   if (mod && !e.shiftKey && !e.altKey && (key === 'f' || key === 'h')) {
     // Inside the editor CodeMirror's own keymap opens its search panel.
-    if (inEditor && ui.mode !== 'preview') return;
+    if (inEditor && (active?.kind === 'json' || ui.mode !== 'preview')) return;
     e.preventDefault();
     find(key === 'h');
     return;
@@ -832,6 +1021,15 @@ $('btn-hide-sidebar').addEventListener('click', () => setSidebarCollapsed(true))
 $('btn-refresh').addEventListener('click', () => void tree.refresh());
 $('btn-collapse-all').addEventListener('click', () => tree.collapseAll());
 $('btn-close-workspace').addEventListener('click', run('close-folders'));
+$('btn-json-format').addEventListener('click', run('json-format'));
+$('btn-json-compress').addEventListener('click', run('json-compress'));
+$('btn-json-compress-copy').addEventListener('click', run('json-compress-copy'));
+$('btn-json-copy').addEventListener('click', run('json-copy'));
+$('btn-json-tree').addEventListener('click', run('json-tree'));
+$('btn-json-expand').addEventListener('click', () => {
+  if (jsonTree.expandAll() === 'capped') flash('节点较多，已展开一部分');
+});
+$('btn-json-collapse').addEventListener('click', () => jsonTree.collapseAll());
 document.querySelectorAll<HTMLButtonElement>('#empty-state [data-cmd]').forEach((b) => {
   b.addEventListener('click', run(b.dataset.cmd as Command));
 });
@@ -860,15 +1058,19 @@ api.on('fs:changed', async (paths) => {
       // Reload in place while preserving scroll positions.
       const top = editor.view.scrollDOM.scrollTop;
       const ptop = previewPane.scrollTop;
-      doc.state = editor.newState(content);
+      doc.state = editor.newState(content, doc.kind);
       editor.setState(doc.state);
-      ui.previewStale = true;
-      if (ui.mode !== 'edit') renderPreview();
+      if (doc.kind === 'json') {
+        if (doc.treeOpen) scheduleJsonTree(0);
+      } else {
+        ui.previewStale = true;
+        if (ui.mode !== 'edit') renderPreview();
+      }
       editor.view.scrollDOM.scrollTop = top;
       previewPane.scrollTop = ptop;
       updateCount();
     } else {
-      doc.state = editor.newState(content);
+      doc.state = editor.newState(content, doc.kind);
     }
   }
 });
@@ -891,7 +1093,7 @@ previewEl.addEventListener('click', (e) => {
   }
   if (active?.path) {
     const clean = decodeURI(href.split('#')[0]);
-    if (MD_RE.test(clean)) void openFile(resolvePath(dirname(active.path), clean));
+    if (OPEN_RE.test(clean)) void openFile(resolvePath(dirname(active.path), clean));
   }
 });
 
@@ -917,7 +1119,7 @@ window.addEventListener('drop', async (e) => {
     const p = api.getPathForFile(file);
     if (!p) continue;
     if (await api.isDir(p)) await addFolder(p);
-    else if (MD_RE.test(p)) await openFile(p);
+    else if (OPEN_RE.test(p)) await openFile(p);
   }
 });
 

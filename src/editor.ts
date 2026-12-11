@@ -14,6 +14,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo } from
 
 export { undo, redo };
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { json } from '@codemirror/lang-json';
 import { languages } from '@codemirror/language-data';
 import { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching } from '@codemirror/language';
 import {
@@ -191,6 +192,13 @@ const mdHighlight = HighlightStyle.define([
   { tag: [t.tagName], class: 'tok-tag' },
 ]);
 
+const jsonHighlight = HighlightStyle.define([
+  { tag: t.propertyName, class: 'tok-prop' },
+  { tag: [t.string, t.special(t.string)], class: 'tok-string' },
+  { tag: t.number, class: 'tok-number' },
+  { tag: [t.bool, t.null], class: 'tok-keyword' },
+]);
+
 /** Wrap the selection (or word at cursor) with a marker like ** or `. */
 function wrapWith(marker: string) {
   return (view: EditorView): boolean => {
@@ -233,10 +241,12 @@ function insertLink(view: EditorView): boolean {
   return true;
 }
 
+export type DocKind = 'markdown' | 'json';
+
 export interface EditorHandle {
   view: EditorView;
   /** A fresh state (own undo history) for a newly opened document. */
-  newState(text: string): EditorState;
+  newState(text: string, kind?: DocKind): EditorState;
   /** Swap the visible document, e.g. when switching tabs. */
   setState(state: EditorState): void;
   getDoc(): string;
@@ -248,7 +258,7 @@ export function createEditor(
   onChange: (doc: string) => void,
   onCursor: (line: number, col: number) => void,
 ): EditorHandle {
-  const baseExtensions: Extension[] = [
+  const shared: Extension[] = [
     highlightSpecialChars(),
     history(),
     drawSelection(),
@@ -264,14 +274,7 @@ export function createEditor(
     search({ top: true, createPanel: createSearchPanel }),
     zhPhrases,
     EditorView.lineWrapping,
-    placeholder('开始写作…'),
-    markdown({ base: markdownLanguage, codeLanguages: languages, addKeymap: true }),
-    syntaxHighlighting(mdHighlight),
     keymap.of([
-      { key: 'Mod-b', run: wrapWith('**') },
-      { key: 'Mod-i', run: wrapWith('*') },
-      { key: 'Mod-`', run: wrapWith('`') },
-      { key: 'Mod-k', run: insertLink },
       {
         key: 'Mod-h',
         run: (v) => {
@@ -296,8 +299,29 @@ export function createEditor(
     EditorView.contentAttributes.of({ spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' }),
   ];
 
-  const makeState = (doc: string) =>
-    EditorState.create({ doc, extensions: baseExtensions });
+  const markdownExtras: Extension[] = [
+    placeholder('开始写作…'),
+    markdown({ base: markdownLanguage, codeLanguages: languages, addKeymap: true }),
+    syntaxHighlighting(mdHighlight),
+    keymap.of([
+      { key: 'Mod-b', run: wrapWith('**') },
+      { key: 'Mod-i', run: wrapWith('*') },
+      { key: 'Mod-`', run: wrapWith('`') },
+      { key: 'Mod-k', run: insertLink },
+    ]),
+  ];
+
+  const jsonExtras: Extension[] = [
+    placeholder('输入 JSON…'),
+    json(),
+    syntaxHighlighting(jsonHighlight),
+  ];
+
+  const makeState = (doc: string, kind: DocKind = 'markdown') =>
+    EditorState.create({
+      doc,
+      extensions: [...shared, ...(kind === 'json' ? jsonExtras : markdownExtras)],
+    });
 
   const view = new EditorView({ parent, state: makeState('') });
 

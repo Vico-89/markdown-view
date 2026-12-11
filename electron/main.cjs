@@ -60,6 +60,7 @@ function setupPortablePaths() {
 const portableDataDir = setupPortablePaths();
 
 const MD_EXT = new Set(['.md', '.markdown', '.mdown', '.mkd', '.mdx', '.txt']);
+const OPEN_EXT = new Set([...MD_EXT, '.json']);
 const IGNORED_DIRS = new Set(['node_modules', '.git', '.svn', '.hg', '.idea', '.vscode', 'dist', 'build', 'out', '__pycache__']);
 const TITLEBAR_HEIGHT = 40;
 
@@ -80,7 +81,7 @@ function findFileArg(argv) {
   for (const arg of argv.slice(1)) {
     if (arg.startsWith('-')) continue;
     const ext = path.extname(arg).toLowerCase();
-    if (MD_EXT.has(ext) && fs.existsSync(arg)) return path.resolve(arg);
+    if (OPEN_EXT.has(ext) && fs.existsSync(arg)) return path.resolve(arg);
   }
   return null;
 }
@@ -200,7 +201,7 @@ async function readDir(dir) {
     if (e.isDirectory()) {
       if (IGNORED_DIRS.has(e.name)) continue;
       result.push({ name: e.name, path: full, type: 'dir' });
-    } else if (e.isFile() && MD_EXT.has(path.extname(e.name).toLowerCase())) {
+    } else if (e.isFile() && OPEN_EXT.has(path.extname(e.name).toLowerCase())) {
       result.push({ name: e.name, path: full, type: 'file' });
     }
   }
@@ -255,7 +256,9 @@ ipcMain.handle('dialog:open-file', async () => {
   const r = await dialog.showOpenDialog(win, {
     properties: ['openFile', 'multiSelections'],
     filters: [
+      { name: 'Markdown 与 JSON', extensions: ['md', 'markdown', 'mdown', 'mkd', 'mdx', 'json'] },
       { name: 'Markdown', extensions: ['md', 'markdown', 'mdown', 'mkd', 'mdx'] },
+      { name: 'JSON', extensions: ['json'] },
       { name: '所有文件', extensions: ['*'] },
     ],
   });
@@ -268,9 +271,12 @@ ipcMain.handle('dialog:open-folder', async () => {
 });
 
 ipcMain.handle('dialog:save', async (_e, defaultPath) => {
+  const markdown = { name: 'Markdown', extensions: ['md', 'markdown'] };
+  const json = { name: 'JSON', extensions: ['json'] };
+  const preferJson = path.extname(defaultPath || '').toLowerCase() === '.json';
   const r = await dialog.showSaveDialog(win, {
     defaultPath: defaultPath || '未命名.md',
-    filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }],
+    filters: preferJson ? [json, markdown] : [markdown, json],
   });
   return r.canceled ? null : r.filePath;
 });

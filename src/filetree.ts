@@ -4,6 +4,7 @@ import { basename, samePath } from './paths';
 const CHEVRON = '<svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></svg>';
 const FOLDER = '<svg viewBox="0 0 16 16"><path d="M1.5 3.5h4l1.5 1.5h7.5v8h-13z"/></svg>';
 const FILE = '<svg viewBox="0 0 16 16"><path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3"/></svg>';
+const JSON_FILE = '<svg viewBox="0 0 16 16"><path d="M6 2.5c-1.2 0-2 .8-2 2V6.7c0 .7-.3 1.1-1 1.3.7.2 1 .6 1 1.3v2.2c0 1.2.8 2 2 2M10 2.5c1.2 0 2 .8 2 2V6.7c0 .7.3 1.1 1 1.3-.7.2-1 .6-1 1.3v2.2c0 1.2-.8 2-2 2"/></svg>';
 const CLOSE = '<svg viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>';
 
 export interface TreeCallbacks {
@@ -139,10 +140,12 @@ export class FileTree {
     item.title = entry.path;
     item.tabIndex = -1;
     if (open) item.classList.add('open');
+    const jsonFile = entry.type === 'file' && /\.json$/i.test(entry.name);
+    if (jsonFile) item.classList.add('json');
     item.innerHTML =
       entry.type === 'dir'
         ? `<span class="chevron">${CHEVRON}</span><span class="icon">${FOLDER}</span>`
-        : `<span class="chevron"></span><span class="icon">${FILE}</span>`;
+        : `<span class="chevron"></span><span class="icon">${jsonFile ? JSON_FILE : FILE}</span>`;
     const label = document.createElement('span');
     label.className = 'label';
     label.textContent = entry.name;
@@ -157,7 +160,7 @@ export class FileTree {
       const empty = document.createElement('div');
       empty.className = 'tree-empty';
       empty.style.paddingLeft = 6 + depth * 14 + 18 + 'px';
-      empty.textContent = '没有 Markdown 文件';
+      empty.textContent = '没有 Markdown 或 JSON 文件';
       into.appendChild(empty);
       return;
     }

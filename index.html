@@ -109,12 +109,31 @@
 
         <main id="main">
           <div id="tabbar"></div>
+          <div id="json-bar" hidden>
+            <button type="button" id="btn-json-format" title="整理为缩进文本（2 个空格）">格式化</button>
+            <button type="button" id="btn-json-compress" title="去掉空白，压成一行">压缩</button>
+            <button type="button" id="btn-json-compress-copy" title="复制压缩结果，不改动编辑器">压缩复制</button>
+            <button type="button" id="btn-json-copy" title="复制当前内容">复制</button>
+            <span class="toolbar-sep"></span>
+            <button type="button" id="btn-json-tree" title="在右侧以树形结构查看" aria-pressed="false">树形展示</button>
+          </div>
           <section id="workspace" data-mode="split">
             <div id="editor-pane" class="pane"></div>
             <div id="split-resizer" class="resizer"></div>
             <div id="preview-wrap" class="pane">
               <div id="preview-pane" tabindex="-1">
                 <article id="preview" class="markdown-body"></article>
+              </div>
+            </div>
+            <div id="json-pane" class="pane">
+              <div id="json-tree">
+                <div class="json-tree-tools">
+                  <span class="json-tree-title">树形</span>
+                  <button type="button" id="btn-json-expand">全部展开</button>
+                  <button type="button" id="btn-json-collapse">全部折叠</button>
+                  <span id="json-tree-summary"></span>
+                </div>
+                <div id="json-tree-body"></div>
               </div>
             </div>
             <div id="empty-state">
@@ -137,6 +156,7 @@
       <footer id="statusbar">
         <span id="status-path"></span>
         <span class="spacer"></span>
+        <span id="status-flash"></span>
         <span id="status-mode"></span>
         <span class="status-sep doc-only">·</span>
         <span id="status-cursor" class="doc-only"></span>
@@ -144,7 +164,7 @@
         <span id="status-count" class="doc-only"></span>
       </footer>
     </div>
-    <div id="drop-overlay">释放以打开 Markdown 文件或文件夹</div>
+    <div id="drop-overlay">释放以打开 Markdown、JSON 文件或文件夹</div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

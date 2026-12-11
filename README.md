@@ -2,7 +2,7 @@
 
 桌面端 Markdown 编辑器（Electron）。支持纯编辑、双栏、纯预览，左侧可收缩的多文件夹工作区，以及标签页关闭、查找替换等。
 
-当前版本 **1.0.1**。安装包和绿色版见 [Releases](https://github.com/Vico-89/markdown-view/releases/tag/v1.0.1)。
+当前版本 **1.0.2**。安装包和绿色版见 [Releases](https://github.com/Vico-89/markdown-view/releases/tag/v1.0.2)。
 
 Windows **安装包会在桌面和开始菜单创建「Markdown View」快捷方式**。桌面已有同名快捷方式时会覆盖，不会重复生成。绿色版解压即用，不会写快捷方式。
 
